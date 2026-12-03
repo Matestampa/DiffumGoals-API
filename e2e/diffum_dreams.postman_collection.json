@@ -1,0 +1,316 @@
+{
+  "info": {
+    "_postman_id": "34936a43-2d34-4ce8-bb02-64e694caf677",
+    "name": "Diffum Dreams API - E2E",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Smoke/happy-path E2E against a running API (+ MongoDB, S3, CloudFront). Run in order.\nGoogle OAuth can't be automated: set `token` to a valid `token` cookie (e.g. a JWT minted with the env's JWT_SECRET).\nnewman run diffum_dreams.postman_collection.json --working-dir . --env-var token=XXX"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "limitDate",
+      "value": ""
+    },
+    {
+      "key": "goalId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "E2E flow",
+      "item": [
+        {
+          "name": "1. GET /serverUp",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/serverUp"
+          }
+        },
+        {
+          "name": "2. GET /users/auth/google redirects to Google",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"redirect 302\", () => pm.response.to.have.status(302));",
+                  "pm.test(\"goes to Google\", () => pm.expect(pm.response.headers.get(\"Location\") || \"\").to.include(\"accounts.google.com\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users/auth/google"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "3. GET /users/isLoggedIn without cookie -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users/isLoggedIn"
+          }
+        },
+        {
+          "name": "4. GET /users/isLoggedIn with token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"has user_id and username\", () => { pm.expect(d).to.have.property(\"user_id\"); pm.expect(d).to.have.property(\"username\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/users/isLoggedIn"
+          }
+        },
+        {
+          "name": "5. POST /goals/new",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"limitDate\", new Date(Date.now() + 30*24*3600*1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"goal_id is 24 hex\", () => pm.expect(d.goal_id).to.match(/^[a-f0-9]{24}$/));",
+                  "pm.test(\"img_url is a URL\", () => pm.expect(d.img_url).to.match(/^https?:\\/\\//));",
+                  "pm.collectionVariables.set(\"goalId\", d.goal_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "descr",
+                  "value": "My e2e goal",
+                  "type": "text"
+                },
+                {
+                  "key": "limit_date",
+                  "value": "{{limitDate}}",
+                  "type": "text"
+                },
+                {
+                  "key": "img",
+                  "type": "file",
+                  "src": "fixtures/goal.png"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/goals/new"
+          }
+        },
+        {
+          "name": "6. GET /goals/all",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"goals array + nextPage\", () => { pm.expect(d.goals).to.be.an(\"array\"); pm.expect(d).to.have.property(\"nextPage\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/goals/all"
+          }
+        },
+        {
+          "name": "7. GET /goals/myGoals contains new goal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const g = pm.response.json().data.goals.find(x => x._id === pm.collectionVariables.get(\"goalId\"));",
+                  "pm.test(\"goal found\", () => pm.expect(g).to.exist);",
+                  "pm.test(\"signed image URLs, no internal fields\", () => { pm.expect(g).to.have.property(\"img_latest\"); pm.expect(g).to.not.have.property(\"user_id\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/goals/myGoals"
+          }
+        },
+        {
+          "name": "8. POST /goals/complete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"same goal_id\", () => pm.expect(pm.response.json().data.goal_id).to.eql(pm.collectionVariables.get(\"goalId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "goal_id",
+                  "value": "{{goalId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "img",
+                  "type": "file",
+                  "src": "fixtures/completed.png"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/goals/complete"
+          }
+        },
+        {
+          "name": "9. GET /goals/myGoals shows goal completed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const g = pm.response.json().data.goals.find(x => x._id === pm.collectionVariables.get(\"goalId\"));",
+                  "pm.test(\"completed with img_completed\", () => { pm.expect(g.completed).to.be.true; pm.expect(g).to.have.property(\"img_completed\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/goals/myGoals"
+          }
+        },
+        {
+          "name": "10. POST /users/logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"token cookie cleared\", () => pm.expect(pm.response.headers.get(\"Set-Cookie\") || \"\").to.match(/token=;/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "token={{token}}"
+              }
+            ],
+            "url": "{{baseUrl}}/users/logout"
+          }
+        }
+      ]
+    }
+  ]
+}
