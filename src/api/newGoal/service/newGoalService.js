@@ -94,7 +94,8 @@ async function newGoal_Service(user_id,username,descr,limit_date,imgBuffer){
                                         ,new Date(Date.now()+SGNDURL_LIMITDATE_MS)
     );
 
-    return {error:null,data:{goal_id:db_id,img_url:img_url}}
+    return {error:null,data:{id:db_id,img_url:img_url}}
+    //return {error:null,data:{goal_id:db_id,img_url:img_url}}
 }
 
 module.exports={newGoal_Service};
